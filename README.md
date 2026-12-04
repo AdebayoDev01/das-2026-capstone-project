@@ -20,6 +20,11 @@ You will build a full-stack ticketing platform over nine weekly Build sessions, 
 
 The finished project has a website (HTML, CSS, JavaScript), a JavaScript API, and a database. Payments are simulated: no real money moves.
 
+## Account Creation
+
+| **Develop and secret code generator for the Orgnizers and Staff account creation.
+| **Public account creation. Make the attendee register their account and block the access to assigned them the role of Orgernizer and Staff.
+
 ## How the course works
 
 Every Build session has four steps:
@@ -177,5 +182,3 @@ npm run oversell   # 50 people try to book the last seat at the same moment
 `npm run oversell` runs the race twice. The Build 4 way (read the tier, check in JavaScript, then save) lets all 50 bookings through. The Build 5 way takes the seats with one atomic statement, `UPDATE ticket_tiers SET sold = sold + ? WHERE id = ? AND sold + ? <= capacity`, and only the request that changed a row gets the seat: 1 succeeds, 49 get `SOLD_OUT`. `test/oversell.test.js` proves it, and fails if the fix is removed.
 
 The server's database lives in `data/ticketing.db` (set `DATABASE_PATH` to use another file). Delete the `data/` folder to start again. The schema, with its PRIMARY KEY, FOREIGN KEY, UNIQUE and CHECK constraints, is in `src/db/schema.sql`.
-#   d a s - 2 0 2 6 - c a p s t o n e - p r o j e c t  
- 
