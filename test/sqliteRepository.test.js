@@ -1,4 +1,4 @@
-// Build 5: the SQLite repository and the constraints in src/db/schema.sql.
+﻿// Build 5: the SQLite repository and the constraints in src/db/schema.sql.
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,10 +11,12 @@ import { createSqliteRepository } from '../src/repositories/sqlite.js';
 import { createBookingService } from '../src/services/bookingService.js';
 import { createEventService } from '../src/services/eventService.js';
 
+const TICKET_SECRET = 'sqlite-test-ticket-secret-12345';
+
 function services(repository) {
   return {
     events: createEventService({ repository }),
-    bookings: createBookingService({ repository, paymentGateway: createMockPaymentGateway() }),
+    bookings: createBookingService({ repository, paymentGateway: createMockPaymentGateway(), ticketSecret: TICKET_SECRET }),
   };
 }
 
@@ -148,3 +150,4 @@ describe('database constraints', () => {
     db.close();
   });
 });
+

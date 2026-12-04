@@ -3,13 +3,8 @@ import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import {
   Alert,
   Button,
-  FormControl,
-  FormControlLabel,
-  FormLabel,
   Link,
   Paper,
-  Radio,
-  RadioGroup,
   Stack,
   TextField,
   Typography,
@@ -24,7 +19,6 @@ export default function Login() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [role, setRole] = useState('attendee');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -39,7 +33,7 @@ export default function Login() {
       const who =
         mode === 'login'
           ? await login({ email, password })
-          : await signup({ name, email, password, role });
+          : await signup({ name, email, password });
       // Attendees go back to where they were heading. Others go to their own home.
       navigate(who.role === 'attendee' && from ? from : homeFor(who), { replace: true });
     } catch (err) {
@@ -78,20 +72,7 @@ export default function Login() {
           helperText={signingUp ? 'At least 8 characters.' : undefined}
         />
 
-        {signingUp && (
-          <FormControl>
-            <FormLabel id="role-label">I want to</FormLabel>
-            <RadioGroup aria-labelledby="role-label" value={role} onChange={(e) => setRole(e.target.value)}>
-              <FormControlLabel value="attendee" control={<Radio />} label="Buy tickets (attendee)" />
-              <FormControlLabel value="organizer" control={<Radio />} label="Run events (organizer)" />
-              <FormControlLabel value="staff" control={<Radio />} label="Check people in (staff)" />
-            </RadioGroup>
-            <Typography variant="caption" color="text.secondary">
-              Classroom shortcut: here anyone can pick any role. A real product would let only an admin make organizers
-              and staff.
-            </Typography>
-          </FormControl>
-        )}
+
 
         {error && <Alert severity="error">{error}</Alert>}
 

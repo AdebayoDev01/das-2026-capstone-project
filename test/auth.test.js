@@ -7,6 +7,7 @@ import { createTicketingServer } from '../src/server.js';
 import { createMemoryRepository } from '../src/repositories/memory.js';
 import { createSqliteRepository } from '../src/repositories/sqlite.js';
 import { hashPassword, verifyPassword } from '../src/lib/password.js';
+import { createHmac } from 'node:crypto';
 import { signToken, verifyToken } from '../src/lib/token.js';
 
 const SECRET = 'test-secret-test-secret';
@@ -24,6 +25,36 @@ describe('password hashing', () => {
     assert.notEqual(a, b);
   });
 
+
+  it('rejects malformed scrypt hash structures safely', async () => {
+    const validSalt = Buffer.alloc(16, 1).toString('base64');
+    const validKey = Buffer.alloc(64, 2).toString('base64');
+
+    const malformedHashes = [
+      'scrypt::',
+      'scrypt:abc:' + validKey,
+      'scrypt:!!!!:' + validKey,
+      'scrypt:' + validSalt + ':',
+      'scrypt:' + validSalt + ':short',
+      'scrypt:' + validSalt + ':' + Buffer.alloc(32).toString('base64'),
+      'scrypt:' + validSalt + ':' + validKey + ':extra',
+      'scrypt:' + validSalt + ':' + validKey + 'extra',
+      'Scrypt:' + validSalt + ':' + validKey,
+    ];
+
+    for (const stored of malformedHashes) {
+      assert.equal(await verifyPassword('password', stored), false);
+    }
+  });
+
+  it('rejects non-string password inputs safely', async () => {
+    const hash = await hashPassword('valid password');
+
+    assert.equal(await verifyPassword(null, hash), false);
+    assert.equal(await verifyPassword(undefined, hash), false);
+    assert.equal(await verifyPassword(12345, hash), false);
+  });
+
   it('refuses a stored value that is not a scrypt hash', async () => {
     assert.equal(await verifyPassword('x', 'plain text'), false);
     assert.equal(await verifyPassword('x', undefined), false);
@@ -31,6 +62,81 @@ describe('password hashing', () => {
 });
 
 describe('tokens', () => {
+  const signedToken = (payload, header = { alg: 'HS256', typ: 'JWT' }) => {
+    const encodedHeader = Buffer.from(JSON.stringify(header)).toString('base64url');
+    const encodedPayload = Buffer.from(JSON.stringify(payload)).toString('base64url');
+    const signature = createHmac('sha256', SECRET)
+      .update(`${encodedHeader}.${encodedPayload}`)
+      .digest('base64url');
+
+    return `${encodedHeader}.${encodedPayload}.${signature}`;
+  };
+
+  it('refuses to sign tokens without a valid subject and role', () => {
+    assert.throws(() => signToken({ role: 'attendee' }, SECRET), TypeError);
+    assert.throws(() => signToken({ sub: '', role: 'attendee' }, SECRET), TypeError);
+    assert.throws(() => signToken({ sub: 'u1' }, SECRET), TypeError);
+    assert.throws(() => signToken({ sub: 'u1', role: '' }, SECRET), TypeError);
+  });
+
+  it('refuses invalid token lifetimes', () => {
+    for (const expiresInSeconds of [0, -1, 1.5, NaN, Infinity, '3600']) {
+      assert.throws(
+        () => signToken(
+          { sub: 'u1', role: 'attendee' },
+          SECRET,
+          { expiresInSeconds },
+        ),
+        TypeError,
+      );
+    }
+  });
+
+  it('rejects a token issued in the future', () => {
+    const token = signedToken({
+      sub: 'u1',
+      role: 'attendee',
+      iat: 120,
+      exp: 180,
+    });
+
+    assert.equal(verifyToken(token, SECRET, { now: () => 60_000 }), null);
+  });
+
+  it('rejects tokens with missing identity claims', () => {
+    const tokenWithoutSubject = signedToken({
+      role: 'attendee',
+      iat: 0,
+      exp: 9999999999,
+    });
+
+    const tokenWithoutRole = signedToken({
+      sub: 'u1',
+      iat: 0,
+      exp: 9999999999,
+    });
+
+    assert.equal(verifyToken(tokenWithoutSubject, SECRET), null);
+    assert.equal(verifyToken(tokenWithoutRole, SECRET), null);
+  });
+
+  it('rejects malformed token segments', () => {
+    const valid = signToken(
+      { sub: 'u1', role: 'attendee' },
+      SECRET,
+    );
+
+    for (const malformed of [
+      '!.!.!',
+      'a.b.c=',
+      'a..c',
+      '..',
+      valid + '.extra',
+    ]) {
+      assert.equal(verifyToken(malformed, SECRET), null);
+    }
+  });
+
   it('round-trips the claims', () => {
     const claims = verifyToken(signToken({ sub: 'u1', role: 'attendee' }, SECRET), SECRET);
     assert.equal(claims.sub, 'u1');
@@ -38,7 +144,7 @@ describe('tokens', () => {
   });
 
   it('rejects a token signed with another secret', () => {
-    assert.equal(verifyToken(signToken({ sub: 'u1' }, 'another-secret-another'), SECRET), null);
+    assert.equal(verifyToken(signToken({ sub: 'u1', role: 'attendee' }, 'another-secret-another'), SECRET), null);
   });
 
   it('rejects an edited payload (a user making themselves an organizer)', () => {
@@ -54,7 +160,7 @@ describe('tokens', () => {
   });
 
   it('rejects an expired token, using a clock the test controls', () => {
-    const token = signToken({ sub: 'u1' }, SECRET, { expiresInSeconds: 60, now: () => 0 });
+    const token = signToken({ sub: 'u1', role: 'attendee' }, SECRET, { expiresInSeconds: 60, now: () => 0 });
     assert.ok(verifyToken(token, SECRET, { now: () => 59_000 }));
     assert.equal(verifyToken(token, SECRET, { now: () => 61_000 }), null);
   });
@@ -69,11 +175,13 @@ for (const [name, makeRepository] of Object.entries({ memory: createMemoryReposi
     let server;
     let baseUrl;
     let nowMs;
+    let repository;
 
     beforeEach(async () => {
       if (server) await new Promise((resolve) => server.close(resolve));
       nowMs = Date.now();
-      server = createTicketingServer({ repository: makeRepository(), authSecret: SECRET });
+      repository = makeRepository();
+      server = createTicketingServer({ repository, authSecret: SECRET });
       await new Promise((resolve, reject) => {
         server.once('error', reject);
         server.listen(0, '127.0.0.1', resolve);
@@ -99,8 +207,30 @@ for (const [name, makeRepository] of Object.entries({ memory: createMemoryReposi
 
     const account = (name, role, extra = {}) => ({ name, email: `${name}@example.com`, password: 'password-123', role, ...extra });
     async function signUp(name, role) {
-      const result = await call('POST', '/api/auth/signup', { body: account(name, role) });
-      assert.equal(result.status, 201);
+      const email = `${name}@example.com`;
+
+      if (role === 'attendee') {
+        const result = await call('POST', '/api/auth/signup', {
+          body: account(name, role),
+        });
+        assert.equal(result.status, 201);
+        return result.body.token;
+      }
+
+      // Trusted test provisioning: privileged accounts are not publicly registered.
+      await repository.insertUser({
+        id: `test-${name}`,
+        name,
+        email,
+        role,
+        passwordHash: await hashPassword('password-123'),
+      });
+
+      // Obtain the token through the normal login endpoint.
+      const result = await call('POST', '/api/auth/login', {
+        body: { email, password: 'password-123' },
+      });
+      assert.equal(result.status, 200);
       return result.body.token;
     }
     const assertError = (result, status, code) => {
@@ -138,6 +268,17 @@ for (const [name, makeRepository] of Object.entries({ memory: createMemoryReposi
         assertError(await call('POST', '/api/auth/signup', { body: account('ada', 'attendee', { password: 'short' }) }), 400, 'VALIDATION');
         assertError(await call('POST', '/api/auth/signup', { body: account('ada', 'attendee', { email: 'not-an-email' }) }), 400, 'VALIDATION');
         assertError(await call('POST', '/api/auth/signup', { body: account('ada', 'admin') }), 400, 'VALIDATION');
+      });
+
+      it('never allows public signup to create organizer or staff accounts', async () => {
+        for (const role of ['organizer', 'staff']) {
+          const result = await call('POST', '/api/auth/signup', {
+            body: account(`public-${role}`, role),
+          });
+
+          assert.equal(result.status, 201);
+          assert.equal(result.body.user.role, 'attendee');
+        }
       });
 
       it('rejects an email that is already registered, whatever its capital letters', async () => {

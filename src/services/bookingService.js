@@ -1,4 +1,4 @@
-// Booking rules for the API: book, pay (mock), cancel.
+﻿// Booking rules for the API: book, pay (mock), cancel.
 //
 // Overselling (Build 5): in Build 4 we read the tier, checked for room, and then
 // saved `sold + quantity`. With an `await` between the read and the save, fifty
@@ -11,13 +11,32 @@ import { DomainError } from '../domain/errors.js';
 import { newId, referenceCode } from '../domain/ids.js';
 import { requireQuantity, requireText, soldOutError } from '../domain/validation.js';
 import { requireActor } from './eventService.js';
+import { signTicket } from '../lib/ticketToken.js';
 
-function toPublicBooking(booking) {
+function toPublicBooking(booking, ticketSecret) {
   const { id, userId, chargeId, ...visible } = booking;
+
+  if (
+    (booking.status === 'paid' || booking.status === 'checked_in') &&
+    booking.paidAt
+  ) {
+    const issuedAt = Math.floor(Date.parse(booking.paidAt) / 1000);
+
+    if (Number.isSafeInteger(issuedAt) && issuedAt >= 0) {
+      visible.ticketToken = signTicket(
+        {
+          reference: booking.reference,
+          issuedAt,
+        },
+        ticketSecret,
+      );
+    }
+  }
+
   return visible;
 }
 
-export function createBookingService({ repository, paymentGateway, now = () => new Date() }) {
+export function createBookingService({ repository, paymentGateway, ticketSecret, now = () => new Date() }) {
   async function getOwnBooking(actorId, reference) {
     const booking = await repository.findBookingByReference(String(reference).toUpperCase());
     if (!booking) throw new DomainError('NOT_FOUND', 'Booking not found');
@@ -90,7 +109,7 @@ export function createBookingService({ repository, paymentGateway, now = () => n
             repository.findTier(booking.tierId),
           ]);
           return {
-            ...toPublicBooking(booking),
+            ...toPublicBooking(booking, ticketSecret),
             event: event && { title: event.title, city: event.city, venue: event.venue, startsAt: event.startsAt },
             tierName: tier?.name,
           };
@@ -99,7 +118,7 @@ export function createBookingService({ repository, paymentGateway, now = () => n
     },
 
     async getBooking(actorId, reference) {
-      return toPublicBooking(await getOwnBooking(requireActor(actorId), reference));
+      return toPublicBooking(await getOwnBooking(requireActor(actorId), reference), ticketSecret);
     },
 
     async pay(actorId, reference, input) {
@@ -121,7 +140,7 @@ export function createBookingService({ repository, paymentGateway, now = () => n
       }
 
       const paid = { ...booking, status: 'paid', chargeId: charge.chargeId, paidAt: now().toISOString() };
-      return toPublicBooking(await repository.updateBooking(paid));
+      return toPublicBooking(await repository.updateBooking(paid), ticketSecret);
     },
 
     async cancel(actorId, reference) {
@@ -138,3 +157,5 @@ export function createBookingService({ repository, paymentGateway, now = () => n
     },
   };
 }
+
+

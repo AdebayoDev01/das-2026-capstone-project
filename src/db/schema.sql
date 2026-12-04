@@ -1,4 +1,4 @@
--- Build 5: the database schema. Run by src/db/connection.js every time it
+﻿-- Build 5: the database schema. Run by src/db/connection.js every time it
 -- opens a database. Every statement is IF NOT EXISTS, so running it again on a
 -- database that already has data changes nothing.
 --
@@ -52,9 +52,11 @@ CREATE TABLE IF NOT EXISTS bookings (
   charge_id     TEXT,
   created_at    TEXT NOT NULL,
   paid_at       TEXT,
-  cancelled_at  TEXT
+  cancelled_at  TEXT,
+  checked_in_at TEXT
 );
 
 CREATE INDEX IF NOT EXISTS ticket_tiers_event_id ON ticket_tiers (event_id);
 CREATE INDEX IF NOT EXISTS bookings_tier_id ON bookings (tier_id);
 CREATE INDEX IF NOT EXISTS bookings_user_id ON bookings (user_id);
+

@@ -1,4 +1,4 @@
-// Build 4: a repository that keeps everything in memory.
+﻿// Build 4: a repository that keeps everything in memory.
 // It only reads and writes. Every rule lives in the services.
 // Build 5 adds src/repositories/sqlite.js with the same async methods. The
 // server uses SQLite; this one stays for fast tests and comparison.
@@ -94,6 +94,21 @@ export function createMemoryRepository() {
       return copy(booking);
     },
 
+    async checkInBooking(reference, eventId, checkedInAt) {
+      const booking = bookings.get(reference);
+
+      // No await between checking and changing: only one scan can win.
+      if (!booking || booking.eventId !== eventId || booking.status !== 'paid') {
+        return false;
+      }
+
+      booking.status = 'checked_in';
+      booking.checkedInAt = checkedInAt;
+      return true;
+    },
+
     close() {},
   };
 }
+
+

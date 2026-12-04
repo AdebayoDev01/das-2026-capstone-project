@@ -1,4 +1,4 @@
-// Build 5: the same repository as memory.js, stored in SQLite.
+﻿// Build 5: the same repository as memory.js, stored in SQLite.
 // It only reads and writes. Every rule lives in the services (and the
 // constraints in src/db/schema.sql).
 //
@@ -58,6 +58,7 @@ const toBooking = (row) =>
     createdAt: row.created_at,
     paidAt: row.paid_at,
     cancelledAt: row.cancelled_at,
+    checkedInAt: row.checked_in_at,
   });
 
 export function createSqliteRepository({ path, db = openDatabase(path) } = {}) {
@@ -108,8 +109,13 @@ export function createSqliteRepository({ path, db = openDatabase(path) } = {}) {
     findBookingByReference: db.prepare('SELECT * FROM bookings WHERE reference = ?'),
     listBookingsForUser: db.prepare('SELECT * FROM bookings WHERE user_id = ? ORDER BY created_at DESC, rowid DESC'),
     updateBooking: db.prepare(
-      `UPDATE bookings SET status = ?, charge_id = ?, paid_at = ?, cancelled_at = ?
+      `UPDATE bookings SET status = ?, charge_id = ?, paid_at = ?, cancelled_at = ?, checked_in_at = ?
        WHERE reference = ?`,
+    ),
+    checkInBooking: db.prepare(
+      `UPDATE bookings
+       SET status = 'checked_in', checked_in_at = ?
+       WHERE reference = ? AND event_id = ? AND status = 'paid'`,
     ),
   };
 
@@ -210,9 +216,14 @@ export function createSqliteRepository({ path, db = openDatabase(path) } = {}) {
         booking.chargeId ?? null,
         booking.paidAt ?? null,
         booking.cancelledAt ?? null,
+        booking.checkedInAt ?? null,
         booking.reference,
       );
       return findBooking(booking.reference);
+    },
+
+    async checkInBooking(reference, eventId, checkedInAt) {
+      return sql.checkInBooking.run(checkedInAt, reference, eventId).changes === 1;
     },
 
     close() {
@@ -220,3 +231,5 @@ export function createSqliteRepository({ path, db = openDatabase(path) } = {}) {
     },
   };
 }
+
+

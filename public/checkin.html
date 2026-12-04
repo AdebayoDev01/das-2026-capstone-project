@@ -1,0 +1,54 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Staff Ticket Check-in</title>
+  <link rel="stylesheet" href="/css/styles.css">
+  <script src="/js/checkin.js" defer></script>
+</head>
+<body>
+  <main class="container" style="max-width: 720px; margin: 2rem auto; padding: 1rem;">
+    <header>
+      <h1>Staff ticket check-in</h1>
+      <p>Select the event, then scan a QR code or enter its ticket token.</p>
+    </header>
+
+    <section aria-labelledby="event-heading">
+      <h2 id="event-heading">1. Select event</h2>
+      <label for="event-select">Event</label>
+      <select id="event-select" required>
+        <option value="">Loading events...</option>
+      </select>
+      <p id="event-message" role="status" aria-live="polite"></p>
+    </section>
+
+    <section aria-labelledby="camera-heading">
+      <h2 id="camera-heading">2. Scan QR code</h2>
+      <button id="camera-button" type="button">Start camera</button>
+      <p id="camera-message" role="status" aria-live="polite"></p>
+      <video id="camera-preview" muted playsinline
+        style="display:none; width:100%; max-width:480px; background:#111; margin-top:1rem;">
+      </video>
+    </section>
+
+    <section aria-labelledby="manual-heading">
+      <h2 id="manual-heading">3. Enter ticket manually</h2>
+      <form id="checkin-form">
+        <label for="ticket-token">Ticket token</label>
+        <textarea id="ticket-token" rows="5" required
+          autocomplete="off" spellcheck="false"
+          placeholder="Paste the complete ticket token here"></textarea>
+        <button id="submit-button" type="submit">Validate and check in</button>
+      </form>
+    </section>
+
+    <section aria-labelledby="result-heading">
+      <h2 id="result-heading">Check-in result</h2>
+      <div id="result" role="status" aria-live="polite">
+        Waiting for a ticket.
+      </div>
+    </section>
+  </main>
+</body>
+</html>

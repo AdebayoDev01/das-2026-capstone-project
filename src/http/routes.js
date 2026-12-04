@@ -1,10 +1,11 @@
-// API routes. Each handler only translates HTTP into a service call and the
+﻿// API routes. Each handler only translates HTTP into a service call and the
 // result back into HTTP. No business rules here.
 //
 // Build 9: who is calling comes from a signed token (Authorization: Bearer ...),
 // and each route says which roles may use it.
 
 import { createGuards } from './guards.js';
+import { createRateLimiter } from '../lib/rateLimit.js';
 import { openApiDocument } from './openapi.js';
 
 // Query strings are always text. Turn the number and flag fields into real
@@ -24,14 +25,28 @@ function searchCriteria(query) {
   };
 }
 
-export function registerApiRoutes(router, { eventService, bookingService, authService, authSecret, now }) {
+export function registerApiRoutes(router, { eventService, bookingService, checkinService, authService, authSecret, now, rateLimitNow = () => Date.now() }) {
   const { optionalUser, requireUser, requireRole } = createGuards({ authSecret, now });
+  const limitLogin = createRateLimiter({
+    limit: 10,
+    windowMs: 15 * 60 * 1000,
+    now: rateLimitNow,
+  });
+
+  const limitCheckin = createRateLimiter({
+    limit: 60,
+    windowMs: 60 * 1000,
+    now: rateLimitNow,
+  });
 
   router.get('/openapi.json', () => ({ status: 200, body: openApiDocument }));
 
   // --- Accounts: anyone can reach these two ---
   router.post('/api/auth/signup', async ({ body }) => ({ status: 201, body: await authService.signup(body) }));
-  router.post('/api/auth/login', async ({ body }) => ({ status: 200, body: await authService.login(body) }));
+  router.post('/api/auth/login', async ({ request, body }) => {
+    limitLogin(request);
+    return { status: 200, body: await authService.login(body) };
+  });
   router.get('/api/auth/me', async ({ request }) => ({
     status: 200,
     body: await authService.me(requireUser(request).id),
@@ -77,6 +92,16 @@ export function registerApiRoutes(router, { eventService, bookingService, authSe
     body: await eventService.unpublishEvent(requireRole(request, 'organizer').id, params.id),
   }));
 
+  // --- Check-in: staff only ---
+  router.post('/api/checkin', async ({ request, body }) => {
+    limitCheckin(request);
+    requireRole(request, 'staff');
+    return {
+      status: 200,
+      body: await checkinService.checkIn(body),
+    };
+  });
+
   // --- Bookings: attendees only, and only their own ---
   router.post('/api/bookings', async ({ request, body }) => ({
     status: 201,
@@ -105,3 +130,6 @@ export function registerApiRoutes(router, { eventService, bookingService, authSe
 
   return router;
 }
+
+
+

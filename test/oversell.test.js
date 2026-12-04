@@ -1,4 +1,4 @@
-// S08: the last ticket is sold to only one person.
+﻿// S08: the last ticket is sold to only one person.
 //
 // This test must fail if the fix is removed. To check that, put the Build 4
 // lines back in bookingService.book (assertSeatsAvailable(tier, quantity) and
@@ -16,10 +16,11 @@ import { createBookingService } from '../src/services/bookingService.js';
 import { createEventService } from '../src/services/eventService.js';
 
 const ATTENDEES = 50;
+const TICKET_SECRET = 'oversell-test-ticket-secret-12345';
 
 async function setUp(repository, { capacity, alreadySold }) {
   const events = createEventService({ repository });
-  const bookings = createBookingService({ repository, paymentGateway: createMockPaymentGateway() });
+  const bookings = createBookingService({ repository, paymentGateway: createMockPaymentGateway(), ticketSecret: TICKET_SECRET });
   const event = await events.createEvent('org-1', { title: 'Last Seat Gala', city: 'Lagos', startsAt: '2026-12-05T17:00:00Z' });
   const tier = await events.addTier('org-1', event.id, { name: 'General', priceCents: 500000, capacity });
   await events.publishEvent('org-1', event.id);
@@ -98,3 +99,4 @@ describe('S08: the in-memory repository keeps the same promise', () => {
     assert.equal((await repository.findTier(tier.id)).sold, 10);
   });
 });
+

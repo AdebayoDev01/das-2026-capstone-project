@@ -1,4 +1,4 @@
-// Build 5: open a SQLite database with node:sqlite (built into Node 22.13+).
+﻿// Build 5: open a SQLite database with node:sqlite (built into Node 22.13+).
 //
 // openDatabase(':memory:') gives a fresh, empty database that disappears when it
 // is closed. Tests use that. The server passes a file path, so data survives a
@@ -29,5 +29,12 @@ export function openDatabase(path = MEMORY) {
   // NOT EXISTS does not change an existing table, so add the column here.
   const userColumns = db.prepare('PRAGMA table_info(users)').all().map((column) => column.name);
   if (!userColumns.includes('password_hash')) db.exec('ALTER TABLE users ADD COLUMN password_hash TEXT');
-  return db;
+
+  // Build 9: add the check-in timestamp without deleting existing bookings.
+  const bookingColumns = db.prepare('PRAGMA table_info(bookings)').all().map((column) => column.name);
+  if (!bookingColumns.includes('checked_in_at')) {
+    db.exec('ALTER TABLE bookings ADD COLUMN checked_in_at TEXT');
+  }  return db;
 }
+
+

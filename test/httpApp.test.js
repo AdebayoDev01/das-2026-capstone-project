@@ -1,6 +1,24 @@
-import { after, before, describe, it } from 'node:test';
+﻿import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createAppServer } from '../src/http/app.js';
+
+function assertSecurityHeaders(response) {
+  const csp = response.headers.get('content-security-policy');
+
+  assert.ok(csp, 'Content-Security-Policy must be present');
+  assert.match(csp, /script-src 'self'/);
+  assert.doesNotMatch(csp, /script-src[^;]*'unsafe-inline'/);
+  assert.match(csp, /object-src 'none'/);
+  assert.match(csp, /frame-ancestors 'none'/);
+
+  assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(response.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+  assert.equal(response.headers.get('x-frame-options'), 'DENY');
+  assert.equal(
+    response.headers.get('permissions-policy'),
+    'camera=(self), microphone=(), geolocation=()',
+  );
+}
 
 describe('HTTP app', () => {
   const server = createAppServer();
@@ -18,6 +36,23 @@ describe('HTTP app', () => {
     await new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
   });
 
+  it('applies security headers to successful, static, and error responses', async () => {
+    const health = await fetch(`${baseUrl}/health`);
+    assertSecurityHeaders(health);
+
+    const apiError = await fetch(`${baseUrl}/api/missing`);
+    assertSecurityHeaders(apiError);
+
+    const staticPage = await fetch(`${baseUrl}/`);
+    assertSecurityHeaders(staticPage);
+
+    const malformedJson = await fetch(`${baseUrl}/health`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{',
+    });
+    assertSecurityHeaders(malformedJson);
+  });
   it('answers a real GET /health request with JSON', async () => {
     const response = await fetch(`${baseUrl}/health`);
     assert.equal(response.status, 200);
@@ -67,3 +102,4 @@ describe('HTTP app', () => {
     });
   });
 });
+

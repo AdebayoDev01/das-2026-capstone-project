@@ -44,3 +44,15 @@ Every time you give an AI tool a significant prompt, add an entry. Three lines e
 - **Why a lock variable or a second check does not work:** A second check reads the same stale number, because every request can read before any of them writes; checking twice only makes the gap smaller, not gone. A lock variable lives in one Node process, so a second server process (or a script writing to the same database) never sees it, and a forgotten unlock after an error blocks every later booking.
 - **What was wrong (or "nothing"):** If saving the booking failed after the seat was taken, the seat stayed taken forever; added a `releaseSeats` in a `catch`. I checked that the test fails without the fix by putting the Build 4 lines back: all 4 oversell tests failed, then passed again with the fix. Known gap for Build 8: two cancel requests at the same moment could both pass the status check (refunds must release seats exactly once).
 
+
+## Build 9
+
+### Prompt 1: Security remediation and QR check-in
+- **What I asked:** Harden authentication and token handling, protect account roles, add separate HMAC-signed QR ticket tokens, implement staff-only atomic check-in, rate limiting, security headers, QR generation and scanning, and regression tests.
+- **What came back:** Authentication and ticket-signing hardening, server-side role checks, an atomic check-in service for memory and SQLite repositories, API protections, QR ticket display, staff scanning interfaces and regression tests.
+- **What was wrong (or "nothing"):** The first rate-limiter integration did not map `TOO_MANY_REQUESTS` to HTTP 429, so the application returned the wrong HTTP status. I added the missing status mapping and API regression tests for login and check-in limits. The tests now verify the expected 429 response.
+
+### Prompt 2: Build 9 verification and delivery
+- **What I asked:** Verify the backend and frontend, document the security controls, and add continuous integration.
+- **What came back:** The backend suite passed 257 tests, the React production build completed, and the standalone check-in JavaScript passed its syntax check. A GitHub Actions workflow and security checklist were added.
+- **What was wrong (or "nothing"):** The initial review found that the CI workflow and Build 9 security checklist were missing. They were added. GitHub Actions and the complete browser workflow still need to be verified.

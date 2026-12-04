@@ -1,15 +1,10 @@
-// Build 9: signed tokens (HS256, the same format as a JWT) with node:crypto.
-//
-// A token is three base64url parts joined by dots:  header.payload.signature
-// The server signs the first two parts with a secret only it knows. Anyone can
-// READ a token, but nobody can change it without breaking the signature.
-// So a token proves who the user is and what role they have, with no database
-// lookup on every request.
-
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
-const sign = (data, secret) => createHmac('sha256', secret).update(data).digest();
+const encode = (value) =>
+  Buffer.from(JSON.stringify(value)).toString('base64url');
+
+const sign = (data, secret) =>
+  createHmac('sha256', secret).update(data).digest();
 
 function requireSecret(secret) {
   if (typeof secret !== 'string' || secret.length < 16) {
@@ -17,34 +12,165 @@ function requireSecret(secret) {
   }
 }
 
+function requireClock(now) {
+  if (typeof now !== 'function') {
+    throw new TypeError('The clock must be a function');
+  }
+
+  const milliseconds = now();
+
+  if (!Number.isFinite(milliseconds) || milliseconds < 0) {
+    throw new TypeError('The clock must return a valid non-negative timestamp');
+  }
+
+  return milliseconds;
+}
+
+function requireClaims(claims) {
+  if (
+    claims === null ||
+    typeof claims !== 'object' ||
+    Array.isArray(claims)
+  ) {
+    throw new TypeError('Token claims must be an object');
+  }
+
+  if (typeof claims.sub !== 'string' || claims.sub.trim().length === 0) {
+    throw new TypeError('Token subject must be a non-empty string');
+  }
+
+  if (typeof claims.role !== 'string' || claims.role.trim().length === 0) {
+    throw new TypeError('Token role must be a non-empty string');
+  }
+}
+
+function decodeBase64Url(value) {
+  if (
+    typeof value !== 'string' ||
+    value.length === 0 ||
+    !/^[A-Za-z0-9_-]+$/.test(value)
+  ) {
+    throw new TypeError('Invalid Base64URL segment');
+  }
+
+  const decoded = Buffer.from(value, 'base64url');
+
+  if (decoded.toString('base64url') !== value) {
+    throw new TypeError('Non-canonical Base64URL segment');
+  }
+
+  return decoded;
+}
+
 // claims: for example { sub: userId, role: 'attendee' }
-export function signToken(claims, secret, { expiresInSeconds = 8 * 60 * 60, now = Date.now } = {}) {
+export function signToken(
+  claims,
+  secret,
+  { expiresInSeconds = 8 * 60 * 60, now = Date.now } = {},
+) {
   requireSecret(secret);
-  const issuedAt = Math.floor(now() / 1000);
+  requireClaims(claims);
+
+  if (
+    !Number.isSafeInteger(expiresInSeconds) ||
+    expiresInSeconds <= 0
+  ) {
+    throw new TypeError('Token lifetime must be a positive safe integer');
+  }
+
+  const issuedAt = Math.floor(requireClock(now) / 1000);
+  const expiresAt = issuedAt + expiresInSeconds;
+
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= issuedAt) {
+    throw new TypeError('Token expiry is invalid');
+  }
+
   const header = encode({ alg: 'HS256', typ: 'JWT' });
-  const payload = encode({ ...claims, iat: issuedAt, exp: issuedAt + expiresInSeconds });
+  const payload = encode({
+    ...claims,
+    iat: issuedAt,
+    exp: expiresAt,
+  });
+
   const signature = sign(`${header}.${payload}`, secret).toString('base64url');
+
   return `${header}.${payload}.${signature}`;
 }
 
-// Returns the claims, or null for anything wrong: not a token, edited, signed
-// with another secret, the wrong algorithm, or expired.
+// Returns claims, or null for any invalid, forged, malformed or expired token.
 export function verifyToken(token, secret, { now = Date.now } = {}) {
   requireSecret(secret);
-  const parts = String(token).split('.');
+
+  if (typeof token !== 'string') return null;
+
+  const parts = token.split('.');
   if (parts.length !== 3) return null;
-  const [header, payload, signature] = parts;
+
+  const [headerPart, payloadPart, signaturePart] = parts;
 
   try {
-    // Only HS256 is accepted. A token that says alg is "none" is refused.
-    if (JSON.parse(Buffer.from(header, 'base64url').toString()).alg !== 'HS256') return null;
+    const headerBytes = decodeBase64Url(headerPart);
+    const payloadBytes = decodeBase64Url(payloadPart);
+    const actualSignature = decodeBase64Url(signaturePart);
 
-    const expected = sign(`${header}.${payload}`, secret);
-    const actual = Buffer.from(signature, 'base64url');
-    if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null;
+    const header = JSON.parse(headerBytes.toString('utf8'));
 
-    const claims = JSON.parse(Buffer.from(payload, 'base64url').toString());
-    if (typeof claims.exp !== 'number' || claims.exp <= now() / 1000) return null;
+    if (
+      header === null ||
+      typeof header !== 'object' ||
+      Array.isArray(header) ||
+      header.alg !== 'HS256' ||
+      header.typ !== 'JWT'
+    ) {
+      return null;
+    }
+
+    const expectedSignature = sign(
+      `${headerPart}.${payloadPart}`,
+      secret,
+    );
+
+    if (
+      actualSignature.length !== expectedSignature.length ||
+      !timingSafeEqual(actualSignature, expectedSignature)
+    ) {
+      return null;
+    }
+
+    const claims = JSON.parse(payloadBytes.toString('utf8'));
+
+    if (
+      claims === null ||
+      typeof claims !== 'object' ||
+      Array.isArray(claims)
+    ) {
+      return null;
+    }
+
+    if (
+      typeof claims.sub !== 'string' ||
+      claims.sub.trim().length === 0 ||
+      typeof claims.role !== 'string' ||
+      claims.role.trim().length === 0
+    ) {
+      return null;
+    }
+
+    if (
+      !Number.isSafeInteger(claims.iat) ||
+      !Number.isSafeInteger(claims.exp) ||
+      claims.iat < 0 ||
+      claims.exp <= claims.iat
+    ) {
+      return null;
+    }
+
+    const currentSeconds = Math.floor(requireClock(now) / 1000);
+
+    if (claims.iat > currentSeconds || claims.exp <= currentSeconds) {
+      return null;
+    }
+
     return claims;
   } catch {
     return null;

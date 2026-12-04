@@ -1,4 +1,4 @@
-// The API seam. The only file that knows URLs, headers and the token.
+﻿// The API seam. The only file that knows URLs, headers and the token.
 // Build 9: every request carries "Authorization: Bearer <token>" when someone is logged in.
 
 import { clearSession, loadSession, SESSION_EXPIRED } from './session.js';
@@ -29,14 +29,14 @@ async function request(path, { method = 'GET', body } = {}) {
   }
 
   if (!response.ok) {
-    const { code = 'ERROR', message = 'Something went wrong' } = data?.error ?? {};
+    const { code = 'ERROR', message = 'Something went wrong', details } = data?.error ?? {};
     // A token that the server no longer accepts (expired, forged, secret changed):
     // forget it and tell the app, so it can show the login page.
     if (response.status === 401 && code === 'UNAUTHENTICATED' && token) {
       clearSession();
       window.dispatchEvent(new Event(SESSION_EXPIRED));
     }
-    throw Object.assign(new Error(message), { status: response.status, code });
+    throw Object.assign(new Error(message), { status: response.status, code, details });
   }
   return data;
 }
@@ -97,6 +97,13 @@ export function listMyBookings() {
   return request('/api/bookings');
 }
 
+// POST /api/checkin -> staff-only atomic ticket check-in
+export function checkIn({ eventId, ticketToken }) {
+  return request('/api/checkin', {
+    method: 'POST',
+    body: { eventId, ticketToken },
+  });
+}
 // ---- organizer ----
 
 // GET /api/my/events -> { events: [...] }, drafts included
@@ -119,3 +126,5 @@ export function publishEvent(eventId) {
 export function unpublishEvent(eventId) {
   return request(`/api/events/${encodeURIComponent(eventId)}/unpublish`, { method: 'POST' });
 }
+
+
